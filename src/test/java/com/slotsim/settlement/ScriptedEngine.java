@@ -32,7 +32,7 @@ public class ScriptedEngine extends MathEngine {
             throw new IllegalStateException("Scripted engine failure");
         }
         SpinOutcome real = super.spin(seed, bet);
-        return new SpinOutcome(real.paytableVersion(), seed, bet, real.stops(), real.grid(),
-                List.of(new SpinOutcome.LineWin(1, "SCRIPTED", 5, fixedWin)), fixedWin);
+        List<SpinOutcome.LineWin> wins = fixedWin == 0 ? List.of() : List.of(new SpinOutcome.LineWin(1, "SCRIPTED", 5, fixedWin));
+        return new SpinOutcome(real.paytableVersion(), seed, bet, real.stops(), real.grid(), wins, fixedWin);
     }
 }

@@ -4,6 +4,8 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.slotsim.engine.MathEngine;
 import com.slotsim.engine.SpinOutcome;
+import com.slotsim.rg.RgDecision;
+import com.slotsim.rg.ResponsibleGamingService;
 import com.slotsim.settlement.ReconciliationReason;
 import com.slotsim.settlement.RetryPolicy;
 import com.slotsim.wallet.InsufficientFundsException;
@@ -40,19 +42,21 @@ public class RoundService {
     private final MathEngine engine;
     private final RoundProblems problems;
     private final RetryPolicy retry;
+    private final ResponsibleGamingService responsibleGaming;
     private final TransactionTemplate tx;
     private final ObjectMapper json;
     private final SecureRandom seeds = new SecureRandom();
 
     public RoundService(IdempotencyRepository idempotency, RoundRepository rounds, WalletPort wallet,
-                        MathEngine engine, RoundProblems problems, RetryPolicy retry, TransactionTemplate tx,
-                        ObjectMapper json) {
+                        MathEngine engine, RoundProblems problems, RetryPolicy retry,
+                        ResponsibleGamingService responsibleGaming, TransactionTemplate tx, ObjectMapper json) {
         this.idempotency = idempotency;
         this.rounds = rounds;
         this.wallet = wallet;
         this.engine = engine;
         this.problems = problems;
         this.retry = retry;
+        this.responsibleGaming = responsibleGaming;
         this.tx = tx;
         this.json = json;
     }
@@ -95,7 +99,21 @@ public class RoundService {
 
     private RoundResult play(UUID roundId, PlaceBetRequest request) {
         long seed = seeds.nextLong();
-        tx.executeWithoutResult(s -> rounds.insertStarted(roundId, request, seed, engine.paytableVersion()));
+        // The limit check and the STARTED insert share one transaction and the player's limits row lock.
+        RgDecision decision = tx.execute(s -> {
+            RgDecision d = responsibleGaming.checkBet(request.playerId(), request.bet());
+            if (d.allowed()) {
+                rounds.insertStarted(roundId, request, seed, engine.paytableVersion());
+            }
+            return d;
+        });
+        if (!decision.allowed()) {
+            log.info("bet refused by responsible gaming reason={}", decision.reason());
+            Map<String, Object> extra = new java.util.HashMap<>(decision.facts());
+            extra.put("reasonCode", decision.reason().name());
+            return problems.problem(HttpStatus.FORBIDDEN, "responsible-gaming-limit", "Bet refused",
+                    decision.detail(), extra);
+        }
         log.info("round started player={} game={} bet={}", request.playerId(), request.gameId(), request.bet());
 
         RoundResult debitProblem = debit(roundId, request);

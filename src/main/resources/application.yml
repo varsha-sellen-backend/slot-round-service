@@ -27,3 +27,5 @@ slot:
   reconciliation:
     scheduler-enabled: true
     interval: 60s
+  responsible-gaming:
+    session-idle-timeout: 30m
