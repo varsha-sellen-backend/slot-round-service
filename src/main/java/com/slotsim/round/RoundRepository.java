@@ -111,6 +111,20 @@ public class RoundRepository {
         return jdbc.sql("SELECT * FROM rounds WHERE id = :id").param("id", id).query(RoundRepository::map).optional();
     }
 
+    /** Newest first. id breaks ties so pages are stable when two rounds share a timestamp. */
+    public java.util.List<Round> findPageForPlayer(String playerId, int page, int size) {
+        return jdbc.sql("""
+                SELECT * FROM rounds WHERE player_id = :p
+                ORDER BY created_at DESC, id DESC
+                LIMIT :size OFFSET :offset
+                """)
+                .param("p", playerId)
+                .param("size", size)
+                .param("offset", (long) page * size)
+                .query(RoundRepository::map)
+                .list();
+    }
+
     public int countForPlayer(String playerId) {
         return jdbc.sql("SELECT count(*) FROM rounds WHERE player_id = :p").param("p", playerId).query(Integer.class).single();
     }
