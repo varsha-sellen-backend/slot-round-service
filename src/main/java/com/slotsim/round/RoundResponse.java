@@ -1,5 +1,7 @@
 package com.slotsim.round;
 
+import com.slotsim.engine.SpinOutcome;
+import java.util.List;
 import java.util.UUID;
 
 public record RoundResponse(
@@ -8,10 +10,14 @@ public record RoundResponse(
         String gameId,
         long bet,
         long win,
-        RoundState state) {
+        RoundState state,
+        List<List<String>> grid,
+        List<SpinOutcome.LineWin> lineWins) {
 
-    static RoundResponse from(Round round) {
+    static RoundResponse from(Round round, SpinOutcome outcome) {
         return new RoundResponse(round.id(), round.playerId(), round.gameId(), round.betMinor(),
-                round.winMinor() == null ? 0 : round.winMinor(), round.state());
+                round.winMinor() == null ? 0 : round.winMinor(), round.state(),
+                outcome == null ? List.of() : outcome.grid(),
+                outcome == null ? List.of() : outcome.lineWins());
     }
 }

@@ -1,0 +1,3 @@
+ALTER TABLE rounds ADD COLUMN seed BIGINT;
+ALTER TABLE rounds ADD COLUMN paytable_version VARCHAR(32);
+ALTER TABLE rounds ADD COLUMN outcome JSONB;

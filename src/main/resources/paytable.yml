@@ -1,0 +1,31 @@
+# Paytable for the simulated slot. Pays are multipliers of the line bet (total bet / number of paylines).
+# Any RTP figure for this paytable must come from the RtpSimulator, never from this file.
+version: v1
+rows: 3
+reels:
+  - [K, T, Q, SEVEN, J, SEVEN, J, T, Q, J, STAR, A, STAR, Q, A, A, K, T, Q, A, K, J, T, Q, T, T, K, J, T, J]
+  - [STAR, T, J, A, T, T, K, J, Q, Q, SEVEN, J, K, Q, A, T, K, T, A, A, Q, J, T, Q, STAR, J, T, J, SEVEN, K]
+  - [Q, T, T, K, J, T, SEVEN, J, T, Q, T, K, SEVEN, K, A, Q, Q, A, STAR, T, A, T, J, J, J, STAR, K, Q, J, A]
+  - [J, J, J, T, T, T, A, SEVEN, A, T, SEVEN, STAR, K, J, T, Q, STAR, Q, Q, K, J, A, J, K, Q, A, T, K, T, Q]
+  - [A, Q, T, A, J, STAR, Q, SEVEN, K, Q, Q, K, J, A, K, SEVEN, T, A, STAR, J, J, T, J, T, T, Q, T, K, T, J]
+# Row index per reel: 0 = top, 1 = middle, 2 = bottom.
+paylines:
+  - [1, 1, 1, 1, 1]
+  - [0, 0, 0, 0, 0]
+  - [2, 2, 2, 2, 2]
+  - [0, 1, 2, 1, 0]
+  - [2, 1, 0, 1, 2]
+  - [0, 0, 1, 2, 2]
+  - [2, 2, 1, 0, 0]
+  - [1, 0, 0, 0, 1]
+  - [1, 2, 2, 2, 1]
+  - [1, 2, 1, 0, 1]
+# Pays for 3, 4 and 5 of a kind from the leftmost reel.
+pays:
+  SEVEN: [200, 800, 4000]
+  STAR: [80, 320, 1600]
+  A: [40, 120, 600]
+  K: [32, 100, 400]
+  Q: [22, 65, 260]
+  J: [18, 45, 180]
+  T: [10, 25, 100]

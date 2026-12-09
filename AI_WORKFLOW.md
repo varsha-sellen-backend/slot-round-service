@@ -4,3 +4,4 @@ One line per criterion: what I asked, what Claude produced, what I changed or re
 
 - C1. Asked: idempotent POST /rounds. Claude: DB-claimed Idempotency-Key (INSERT ON CONFLICT), stored byte-identical replay, 409 in progress, 422 on reused key, concurrency test. My change/rejection: _fill in after review_
 - C2. Asked: wallet port and mock operator, RFC 7807 on insufficient funds. Claude: WalletPort idempotent on transaction ref, in-memory operator (not our DB, on purpose), rollback-before-debit tombstone, 402 problem stored against the key, no round row. My change/rejection: _fill in after review_
+- C3. Asked: seeded engine, same seed same outcome. Claude: SplitMix64 pinned to its reference output so replays never depend on the JDK, paytable in paytable.yml, bet must be a multiple of the 10 paylines, seed and outcome stored on the round. My change/rejection: _fill in after review_

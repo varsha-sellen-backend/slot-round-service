@@ -21,12 +21,14 @@ public class RoundRepository {
         this.clock = clock;
     }
 
-    public void insertStarted(UUID id, PlaceBetRequest request) {
+    public void insertStarted(UUID id, PlaceBetRequest request, long seed, String paytableVersion) {
         Timestamp now = Timestamp.from(clock.instant());
         jdbc.sql("""
-                INSERT INTO rounds (id, player_id, game_id, bet_minor, state, created_at, updated_at)
-                VALUES (:id, :player, :game, :bet, :state, :now, :now)
+                INSERT INTO rounds (id, player_id, game_id, bet_minor, state, seed, paytable_version, created_at, updated_at)
+                VALUES (:id, :player, :game, :bet, :state, :seed, :version, :now, :now)
                 """)
+                .param("seed", seed)
+                .param("version", paytableVersion)
                 .param("id", id)
                 .param("player", request.playerId())
                 .param("game", request.gameId())
@@ -50,9 +52,10 @@ public class RoundRepository {
         jdbc.sql("DELETE FROM rounds WHERE id = :id AND state = 'STARTED'").param("id", id).update();
     }
 
-    public void setWin(UUID id, long winMinor) {
-        jdbc.sql("UPDATE rounds SET win_minor = :win, updated_at = :now WHERE id = :id")
+    public void storeOutcome(UUID id, long winMinor, String outcomeJson) {
+        jdbc.sql("UPDATE rounds SET win_minor = :win, outcome = CAST(:outcome AS jsonb), updated_at = :now WHERE id = :id")
                 .param("win", winMinor)
+                .param("outcome", outcomeJson)
                 .param("now", Timestamp.from(clock.instant()))
                 .param("id", id)
                 .update();
@@ -75,6 +78,9 @@ public class RoundRepository {
                 rs.getLong("bet_minor"),
                 rs.wasNull() ? null : win,
                 RoundState.valueOf(rs.getString("state")),
+                rs.getLong("seed"),
+                rs.getString("paytable_version"),
+                rs.getString("outcome"),
                 toInstant(rs.getTimestamp("created_at")),
                 toInstant(rs.getTimestamp("updated_at")));
     }
