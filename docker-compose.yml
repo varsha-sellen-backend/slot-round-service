@@ -1,0 +1,9 @@
+# Local dependencies for running the service by hand. Tests use Testcontainers instead.
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: slots
+      POSTGRES_USER: slots
+      POSTGRES_PASSWORD: slots
+    ports: ["5432:5432"]

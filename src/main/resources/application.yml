@@ -1,0 +1,18 @@
+spring:
+  application:
+    name: slot-round-service
+  datasource:
+    url: jdbc:postgresql://localhost:5432/slots
+    username: slots
+    password: slots
+  flyway:
+    enabled: true
+  mvc:
+    problemdetails:
+      enabled: true
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics,prometheus
