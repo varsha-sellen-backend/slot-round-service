@@ -1,5 +1,6 @@
 package com.slotsim.round;
 
+import com.slotsim.wallet.InsufficientFundsException;
 import com.slotsim.wallet.WalletPort;
 import java.util.Map;
 import java.util.UUID;
@@ -66,7 +67,16 @@ public class RoundService {
         tx.executeWithoutResult(s -> rounds.insertStarted(roundId, request));
         log.info("round started player={} game={} bet={}", request.playerId(), request.gameId(), request.bet());
 
-        wallet.debit(request.playerId(), request.bet(), "debit:" + roundId);
+        try {
+            wallet.debit(request.playerId(), request.bet(), "debit:" + roundId);
+        } catch (InsufficientFundsException e) {
+            // A clean business rejection: no money moved, so the write-ahead STARTED row is removed.
+            tx.executeWithoutResult(s -> rounds.deleteStarted(roundId));
+            log.info("round rejected: insufficient funds");
+            return problems.problem(HttpStatus.PAYMENT_REQUIRED, "insufficient-funds", "Insufficient funds",
+                    "The player's balance is lower than the bet.",
+                    Map.of("balance", e.balanceMinor(), "bet", e.requestedMinor()));
+        }
         rounds.changeState(roundId, RoundState.STARTED, RoundState.DEBITED);
 
         long win = 0;

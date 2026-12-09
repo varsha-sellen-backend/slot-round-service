@@ -3,3 +3,4 @@
 One line per criterion: what I asked, what Claude produced, what I changed or rejected and why.
 
 - C1. Asked: idempotent POST /rounds. Claude: DB-claimed Idempotency-Key (INSERT ON CONFLICT), stored byte-identical replay, 409 in progress, 422 on reused key, concurrency test. My change/rejection: _fill in after review_
+- C2. Asked: wallet port and mock operator, RFC 7807 on insufficient funds. Claude: WalletPort idempotent on transaction ref, in-memory operator (not our DB, on purpose), rollback-before-debit tombstone, 402 problem stored against the key, no round row. My change/rejection: _fill in after review_

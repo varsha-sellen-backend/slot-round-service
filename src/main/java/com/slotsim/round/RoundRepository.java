@@ -46,6 +46,10 @@ public class RoundRepository {
                 .update() == 1;
     }
 
+    public void deleteStarted(UUID id) {
+        jdbc.sql("DELETE FROM rounds WHERE id = :id AND state = 'STARTED'").param("id", id).update();
+    }
+
     public void setWin(UUID id, long winMinor) {
         jdbc.sql("UPDATE rounds SET win_minor = :win, updated_at = :now WHERE id = :id")
                 .param("win", winMinor)
