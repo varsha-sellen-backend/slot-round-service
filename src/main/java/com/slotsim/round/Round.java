@@ -14,6 +14,8 @@ public record Round(
         long seed,
         String paytableVersion,
         String outcomeJson,
+        boolean needsReconciliation,
+        String reconciliationReason,
         Instant createdAt,
         Instant updatedAt) {
 }

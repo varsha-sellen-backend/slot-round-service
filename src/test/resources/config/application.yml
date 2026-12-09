@@ -1,0 +1,8 @@
+# Test-only overrides, layered on top of src/main/resources/application.yml.
+slot:
+  wallet:
+    retry:
+      max-attempts: 4
+      initial-backoff: 10ms
+  reconciliation:
+    scheduler-enabled: false

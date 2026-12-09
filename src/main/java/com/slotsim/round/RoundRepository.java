@@ -85,6 +85,28 @@ public class RoundRepository {
                 .update();
     }
 
+    public void flagForReconciliation(UUID id, String reason) {
+        jdbc.sql("UPDATE rounds SET needs_reconciliation = TRUE, reconciliation_reason = :reason, updated_at = :now WHERE id = :id")
+                .param("reason", reason)
+                .param("now", Timestamp.from(clock.instant()))
+                .param("id", id)
+                .update();
+    }
+
+    public void clearReconciliation(UUID id) {
+        jdbc.sql("UPDATE rounds SET needs_reconciliation = FALSE, reconciliation_reason = NULL, updated_at = :now WHERE id = :id")
+                .param("now", Timestamp.from(clock.instant()))
+                .param("id", id)
+                .update();
+    }
+
+    public java.util.List<Round> findNeedingReconciliation(int limit) {
+        return jdbc.sql("SELECT * FROM rounds WHERE needs_reconciliation ORDER BY updated_at LIMIT :limit")
+                .param("limit", limit)
+                .query(RoundRepository::map)
+                .list();
+    }
+
     public Optional<Round> findById(UUID id) {
         return jdbc.sql("SELECT * FROM rounds WHERE id = :id").param("id", id).query(RoundRepository::map).optional();
     }
@@ -105,6 +127,8 @@ public class RoundRepository {
                 rs.getLong("seed"),
                 rs.getString("paytable_version"),
                 rs.getString("outcome"),
+                rs.getBoolean("needs_reconciliation"),
+                rs.getString("reconciliation_reason"),
                 toInstant(rs.getTimestamp("created_at")),
                 toInstant(rs.getTimestamp("updated_at")));
     }

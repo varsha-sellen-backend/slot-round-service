@@ -16,3 +16,14 @@ management:
     web:
       exposure:
         include: health,info,metrics,prometheus
+
+slot:
+  paytable: paytable.yml
+  wallet:
+    retry:
+      max-attempts: 5
+      initial-backoff: 200ms
+      multiplier: 2.0
+  reconciliation:
+    scheduler-enabled: true
+    interval: 60s

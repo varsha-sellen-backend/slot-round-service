@@ -4,6 +4,8 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.slotsim.engine.MathEngine;
 import com.slotsim.engine.SpinOutcome;
+import com.slotsim.settlement.ReconciliationReason;
+import com.slotsim.settlement.RetryPolicy;
 import com.slotsim.wallet.InsufficientFundsException;
 import com.slotsim.wallet.WalletPort;
 import java.security.SecureRandom;
@@ -16,6 +18,17 @@ import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
 
+/**
+ * One round: claim the Idempotency-Key, write STARTED, debit, spin, store the outcome, credit, settle.
+ *
+ * <p>Money rules:
+ * <ul>
+ *   <li>Every wallet call uses a reference derived from the round id, so a retry can never move money twice.</li>
+ *   <li>A failure after the debit cancels the debit (ROLLED_BACK). A debit with an unknown result is also cancelled.</li>
+ *   <li>The outcome is stored before the credit, so a credit retry or reconciliation pays exactly the stored win.</li>
+ *   <li>A credit that still fails after retries leaves the round DEBITED and flagged for reconciliation.</li>
+ * </ul>
+ */
 @Service
 public class RoundService {
 
@@ -26,17 +39,20 @@ public class RoundService {
     private final WalletPort wallet;
     private final MathEngine engine;
     private final RoundProblems problems;
+    private final RetryPolicy retry;
     private final TransactionTemplate tx;
     private final ObjectMapper json;
     private final SecureRandom seeds = new SecureRandom();
 
     public RoundService(IdempotencyRepository idempotency, RoundRepository rounds, WalletPort wallet,
-                        MathEngine engine, RoundProblems problems, TransactionTemplate tx, ObjectMapper json) {
+                        MathEngine engine, RoundProblems problems, RetryPolicy retry, TransactionTemplate tx,
+                        ObjectMapper json) {
         this.idempotency = idempotency;
         this.rounds = rounds;
         this.wallet = wallet;
         this.engine = engine;
         this.problems = problems;
+        this.retry = retry;
         this.tx = tx;
         this.json = json;
     }
@@ -82,6 +98,36 @@ public class RoundService {
         tx.executeWithoutResult(s -> rounds.insertStarted(roundId, request, seed, engine.paytableVersion()));
         log.info("round started player={} game={} bet={}", request.playerId(), request.gameId(), request.bet());
 
+        RoundResult debitProblem = debit(roundId, request);
+        if (debitProblem != null) {
+            return debitProblem;
+        }
+
+        SpinOutcome outcome;
+        try {
+            outcome = engine.spin(seed, request.bet());
+        } catch (RuntimeException e) {
+            log.error("engine failed after debit, rolling back", e);
+            return rollBack(roundId, request);
+        }
+        tx.executeWithoutResult(s -> rounds.storeOutcome(roundId, outcome.totalWin(), toJson(outcome)));
+
+        if (outcome.totalWin() > 0 && !creditWithRetry(roundId, request.playerId(), outcome.totalWin())) {
+            tx.executeWithoutResult(s -> rounds.flagForReconciliation(roundId, ReconciliationReason.CREDIT_FAILED.name()));
+            log.error("credit failed after {} attempts, round flagged for reconciliation win={}",
+                    retry.maxAttempts(), outcome.totalWin());
+            Round pending = rounds.findById(roundId).orElseThrow();
+            return problems.ok(HttpStatus.ACCEPTED, RoundResponse.from(pending, outcome));
+        }
+
+        tx.executeWithoutResult(s -> rounds.transition(roundId, RoundState.DEBITED, RoundState.SETTLED));
+        log.info("round settled win={}", outcome.totalWin());
+        Round settled = rounds.findById(roundId).orElseThrow();
+        return problems.ok(HttpStatus.CREATED, RoundResponse.from(settled, outcome));
+    }
+
+    /** Returns a problem result if the debit did not happen, or null if the round is now DEBITED. */
+    private RoundResult debit(UUID roundId, PlaceBetRequest request) {
         try {
             wallet.debit(request.playerId(), request.bet(), debitRef(roundId));
         } catch (InsufficientFundsException e) {
@@ -91,27 +137,54 @@ public class RoundService {
             return problems.problem(HttpStatus.PAYMENT_REQUIRED, "insufficient-funds", "Insufficient funds",
                     "The player's balance is lower than the bet.",
                     Map.of("balance", e.balanceMinor(), "bet", e.requestedMinor()));
+        } catch (RuntimeException e) {
+            // Unknown result: the operator may have taken the money. Cancel the debit by reference,
+            // which also makes the operator refuse it if it arrives late.
+            log.warn("debit result unknown, cancelling it: {}", e.getMessage());
+            boolean cancelled = retry.run("rollback after failed debit",
+                    () -> wallet.rollback(request.playerId(), debitRef(roundId)),
+                    err -> log.warn("rollback attempt failed: {}", err.getMessage()));
+            tx.executeWithoutResult(s -> {
+                rounds.transition(roundId, RoundState.STARTED, RoundState.FAILED);
+                if (!cancelled) {
+                    rounds.flagForReconciliation(roundId, ReconciliationReason.ROLLBACK_FAILED.name());
+                }
+            });
+            return problems.problem(HttpStatus.SERVICE_UNAVAILABLE, "wallet-unavailable", "Wallet unavailable",
+                    "The bet could not be placed. Any amount taken has been returned.", Map.of("roundId", roundId));
         }
         tx.executeWithoutResult(s -> rounds.transition(roundId, RoundState.STARTED, RoundState.DEBITED));
-
-        SpinOutcome outcome = engine.spin(seed, request.bet());
-        rounds.storeOutcome(roundId, outcome.totalWin(), toJson(outcome));
-
-        if (outcome.totalWin() > 0) {
-            wallet.credit(request.playerId(), outcome.totalWin(), creditRef(roundId));
-        }
-        tx.executeWithoutResult(s -> rounds.transition(roundId, RoundState.DEBITED, RoundState.SETTLED));
-        log.info("round settled win={}", outcome.totalWin());
-
-        Round settled = rounds.findById(roundId).orElseThrow();
-        return problems.ok(HttpStatus.CREATED, RoundResponse.from(settled, outcome));
+        return null;
     }
 
-    static String debitRef(UUID roundId) {
+    private RoundResult rollBack(UUID roundId, PlaceBetRequest request) {
+        boolean rolledBack = retry.run("rollback",
+                () -> wallet.rollback(request.playerId(), debitRef(roundId)),
+                e -> log.warn("rollback attempt failed: {}", e.getMessage()));
+        if (rolledBack) {
+            tx.executeWithoutResult(s -> rounds.transition(roundId, RoundState.DEBITED, RoundState.ROLLED_BACK));
+            log.info("round rolled back");
+        } else {
+            tx.executeWithoutResult(s -> rounds.flagForReconciliation(roundId, ReconciliationReason.ROLLBACK_FAILED.name()));
+            log.error("rollback failed after {} attempts, round flagged for reconciliation", retry.maxAttempts());
+        }
+        return problems.problem(HttpStatus.INTERNAL_SERVER_ERROR, "round-rolled-back", "Round cancelled",
+                rolledBack ? "The game failed after the bet was taken. The bet has been returned."
+                        : "The game failed after the bet was taken. The refund is queued for reconciliation.",
+                Map.of("roundId", roundId, "refundConfirmed", rolledBack));
+    }
+
+    private boolean creditWithRetry(UUID roundId, String playerId, long win) {
+        return retry.run("credit",
+                () -> wallet.credit(playerId, win, creditRef(roundId)),
+                e -> log.warn("credit attempt failed: {}", e.getMessage()));
+    }
+
+    public static String debitRef(UUID roundId) {
         return "debit:" + roundId;
     }
 
-    static String creditRef(UUID roundId) {
+    public static String creditRef(UUID roundId) {
         return "credit:" + roundId;
     }
 

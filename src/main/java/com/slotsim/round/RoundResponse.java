@@ -11,12 +11,14 @@ public record RoundResponse(
         long bet,
         long win,
         RoundState state,
+        boolean reconciliationPending,
         List<List<String>> grid,
         List<SpinOutcome.LineWin> lineWins) {
 
     static RoundResponse from(Round round, SpinOutcome outcome) {
         return new RoundResponse(round.id(), round.playerId(), round.gameId(), round.betMinor(),
                 round.winMinor() == null ? 0 : round.winMinor(), round.state(),
+                round.needsReconciliation(),
                 outcome == null ? List.of() : outcome.grid(),
                 outcome == null ? List.of() : outcome.lineWins());
     }

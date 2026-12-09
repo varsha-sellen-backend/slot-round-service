@@ -20,6 +20,14 @@ public class MockOperatorWallet implements WalletPort {
     public record Transaction(String ref, String playerId, Type type, long amountMinor) {
     }
 
+    /**
+     * Fault injection for tests and demos. BEFORE_APPLY: the call fails and nothing happens.
+     * AFTER_APPLY: the operator applies the change, then the response is lost (the dangerous case).
+     */
+    public enum Fault { BEFORE_APPLY, AFTER_APPLY }
+
+    private final java.util.EnumMap<Type, java.util.Deque<Fault>> faults = new java.util.EnumMap<>(Type.class);
+
     private final long initialBalanceMinor;
     private final Map<String, Long> balances = new HashMap<>();
     private final Map<String, Transaction> transactions = new LinkedHashMap<>();
@@ -30,6 +38,8 @@ public class MockOperatorWallet implements WalletPort {
 
     @Override
     public synchronized void debit(String playerId, long amountMinor, String transactionRef) {
+        Fault fault = nextFault(Type.DEBIT);
+        failIf(fault, Fault.BEFORE_APPLY, "debit");
         if (transactions.containsKey(transactionRef)) {
             return;
         }
@@ -42,19 +52,24 @@ public class MockOperatorWallet implements WalletPort {
         }
         balances.put(playerId, balance - amountMinor);
         record(new Transaction(transactionRef, playerId, Type.DEBIT, amountMinor));
+        failIf(fault, Fault.AFTER_APPLY, "debit");
     }
 
     @Override
     public synchronized void credit(String playerId, long amountMinor, String transactionRef) {
+        Fault fault = nextFault(Type.CREDIT);
+        failIf(fault, Fault.BEFORE_APPLY, "credit");
         if (transactions.containsKey(transactionRef)) {
             return;
         }
         balances.put(playerId, balance(playerId) + amountMinor);
         record(new Transaction(transactionRef, playerId, Type.CREDIT, amountMinor));
+        failIf(fault, Fault.AFTER_APPLY, "credit");
     }
 
     @Override
     public synchronized void rollback(String playerId, String debitTransactionRef) {
+        failIf(nextFault(Type.ROLLBACK), Fault.BEFORE_APPLY, "rollback");
         String ref = rollbackRef(debitTransactionRef);
         if (transactions.containsKey(ref)) {
             return;
@@ -76,6 +91,26 @@ public class MockOperatorWallet implements WalletPort {
 
     public synchronized List<Transaction> transactionsFor(String playerId) {
         return new ArrayList<>(transactions.values().stream().filter(t -> t.playerId().equals(playerId)).toList());
+    }
+
+    /** Queue faults for the next calls of one operation type. */
+    public synchronized void injectFaults(Type type, Fault... next) {
+        faults.computeIfAbsent(type, t -> new java.util.ArrayDeque<>()).addAll(java.util.List.of(next));
+    }
+
+    public synchronized void clearFaults() {
+        faults.clear();
+    }
+
+    private Fault nextFault(Type type) {
+        java.util.Deque<Fault> queue = faults.get(type);
+        return queue == null ? null : queue.pollFirst();
+    }
+
+    private static void failIf(Fault actual, Fault when, String operation) {
+        if (actual == when) {
+            throw new WalletUnavailableException("Injected " + when + " failure on " + operation);
+        }
     }
 
     private void record(Transaction t) {
