@@ -92,7 +92,7 @@ public class RoundService {
                     "The player's balance is lower than the bet.",
                     Map.of("balance", e.balanceMinor(), "bet", e.requestedMinor()));
         }
-        rounds.changeState(roundId, RoundState.STARTED, RoundState.DEBITED);
+        tx.executeWithoutResult(s -> rounds.transition(roundId, RoundState.STARTED, RoundState.DEBITED));
 
         SpinOutcome outcome = engine.spin(seed, request.bet());
         rounds.storeOutcome(roundId, outcome.totalWin(), toJson(outcome));
@@ -100,7 +100,7 @@ public class RoundService {
         if (outcome.totalWin() > 0) {
             wallet.credit(request.playerId(), outcome.totalWin(), creditRef(roundId));
         }
-        rounds.changeState(roundId, RoundState.DEBITED, RoundState.SETTLED);
+        tx.executeWithoutResult(s -> rounds.transition(roundId, RoundState.DEBITED, RoundState.SETTLED));
         log.info("round settled win={}", outcome.totalWin());
 
         Round settled = rounds.findById(roundId).orElseThrow();

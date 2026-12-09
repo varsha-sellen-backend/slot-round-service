@@ -38,14 +38,38 @@ public class RoundRepository {
                 .update();
     }
 
-    /** Compare-and-set state change. Returns false if the round was not in the expected state. */
-    public boolean changeState(UUID id, RoundState expected, RoundState next) {
-        return jdbc.sql("UPDATE rounds SET state = :next, updated_at = :now WHERE id = :id AND state = :expected")
+    /**
+     * Moves a round from expected to next. Rejects transitions that are not in the state table, and
+     * rejects the change if another writer moved the round first (compare-and-set on the state column).
+     * Every accepted change is written to round_transitions. Call inside a transaction.
+     */
+    public void transition(UUID id, RoundState expected, RoundState next) {
+        expected.checkTransition(next);
+        Timestamp now = Timestamp.from(clock.instant());
+        int updated = jdbc.sql("UPDATE rounds SET state = :next, updated_at = :now WHERE id = :id AND state = :expected")
                 .param("next", next.name())
-                .param("now", Timestamp.from(clock.instant()))
+                .param("now", now)
                 .param("id", id)
                 .param("expected", expected.name())
-                .update() == 1;
+                .update();
+        if (updated != 1) {
+            RoundState actual = findById(id).map(Round::state).orElse(null);
+            throw new IllegalStateTransitionException(
+                    "Round " + id + " expected " + expected + " but was " + actual + ", cannot move to " + next);
+        }
+        jdbc.sql("INSERT INTO round_transitions (round_id, from_state, to_state, at) VALUES (:id, :from, :to, :at)")
+                .param("id", id)
+                .param("from", expected.name())
+                .param("to", next.name())
+                .param("at", now)
+                .update();
+    }
+
+    public java.util.List<String> transitionsOf(UUID id) {
+        return jdbc.sql("SELECT from_state || '->' || to_state FROM round_transitions WHERE round_id = :id ORDER BY id")
+                .param("id", id)
+                .query(String.class)
+                .list();
     }
 
     public void deleteStarted(UUID id) {
