@@ -3,6 +3,7 @@ package com.slotsim.settlement;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.slotsim.engine.SpinOutcome;
+import com.slotsim.outbox.OutboxRepository;
 import com.slotsim.round.Round;
 import com.slotsim.round.RoundRepository;
 import com.slotsim.round.RoundService;
@@ -31,8 +32,11 @@ public class ReconciliationService {
     private final WalletPort wallet;
     private final TransactionTemplate tx;
     private final ObjectMapper json;
+    private final OutboxRepository outbox;
 
-    public ReconciliationService(RoundRepository rounds, WalletPort wallet, TransactionTemplate tx, ObjectMapper json) {
+    public ReconciliationService(RoundRepository rounds, WalletPort wallet, TransactionTemplate tx, ObjectMapper json,
+                                 OutboxRepository outbox) {
+        this.outbox = outbox;
         this.rounds = rounds;
         this.wallet = wallet;
         this.tx = tx;
@@ -68,6 +72,7 @@ public class ReconciliationService {
                     tx.executeWithoutResult(s -> {
                         rounds.transition(roundId, RoundState.DEBITED, RoundState.SETTLED);
                         rounds.clearReconciliation(roundId);
+                        outbox.addRoundSettled(roundId, round.playerId(), round.gameId(), round.betMinor(), win);
                     });
                     log.info("reconciled: credit confirmed win={}", win);
                 }

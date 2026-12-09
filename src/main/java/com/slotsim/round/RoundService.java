@@ -4,6 +4,7 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.slotsim.engine.MathEngine;
 import com.slotsim.engine.SpinOutcome;
+import com.slotsim.outbox.OutboxRepository;
 import com.slotsim.rg.RgDecision;
 import com.slotsim.rg.ResponsibleGamingService;
 import com.slotsim.settlement.ReconciliationReason;
@@ -43,13 +44,15 @@ public class RoundService {
     private final RoundProblems problems;
     private final RetryPolicy retry;
     private final ResponsibleGamingService responsibleGaming;
+    private final OutboxRepository outbox;
     private final TransactionTemplate tx;
     private final ObjectMapper json;
     private final SecureRandom seeds = new SecureRandom();
 
     public RoundService(IdempotencyRepository idempotency, RoundRepository rounds, WalletPort wallet,
                         MathEngine engine, RoundProblems problems, RetryPolicy retry,
-                        ResponsibleGamingService responsibleGaming, TransactionTemplate tx, ObjectMapper json) {
+                        ResponsibleGamingService responsibleGaming, OutboxRepository outbox,
+                        TransactionTemplate tx, ObjectMapper json) {
         this.idempotency = idempotency;
         this.rounds = rounds;
         this.wallet = wallet;
@@ -57,6 +60,7 @@ public class RoundService {
         this.problems = problems;
         this.retry = retry;
         this.responsibleGaming = responsibleGaming;
+        this.outbox = outbox;
         this.tx = tx;
         this.json = json;
     }
@@ -138,7 +142,11 @@ public class RoundService {
             return problems.ok(HttpStatus.ACCEPTED, RoundResponse.from(pending, outcome));
         }
 
-        tx.executeWithoutResult(s -> rounds.transition(roundId, RoundState.DEBITED, RoundState.SETTLED));
+        // SETTLED and its round.settled event commit together, or not at all (transactional outbox).
+        tx.executeWithoutResult(s -> {
+            rounds.transition(roundId, RoundState.DEBITED, RoundState.SETTLED);
+            outbox.addRoundSettled(roundId, request.playerId(), request.gameId(), request.bet(), outcome.totalWin());
+        });
         log.info("round settled win={}", outcome.totalWin());
         Round settled = rounds.findById(roundId).orElseThrow();
         return problems.ok(HttpStatus.CREATED, RoundResponse.from(settled, outcome));

@@ -10,6 +10,19 @@ spring:
   mvc:
     problemdetails:
       enabled: true
+  kafka:
+    bootstrap-servers: localhost:9092
+    producer:
+      acks: all
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.apache.kafka.common.serialization.StringSerializer
+      properties:
+        enable.idempotence: true
+    consumer:
+      group-id: round-analytics
+      auto-offset-reset: earliest
+      key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      value-deserializer: org.apache.kafka.common.serialization.StringDeserializer
 
 management:
   endpoints:
@@ -24,6 +37,10 @@ slot:
       max-attempts: 5
       initial-backoff: 200ms
       multiplier: 2.0
+  outbox:
+    relay-enabled: true
+    poll-interval: 500ms
+    batch-size: 100
   reconciliation:
     scheduler-enabled: true
     interval: 60s
