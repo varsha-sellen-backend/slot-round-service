@@ -90,3 +90,14 @@ The mock operator wallet keeps its balances in memory on purpose: it stands in f
 6. Can self-exclusion be shortened or lifted? Default: no, it can only be extended.
 7. Who chooses the seed? Default: the server, with `SecureRandom`, stored on the round. The client never sees it before the spin.
 8. Should replay refuse if the paytable changed since the round? Default: yes, each round stores the paytable version.
+
+## Status
+
+All ten criteria are implemented, one commit each. The defaults above were used for every question; none had
+been answered when the code was written, so each is a decision to revisit.
+
+Two deviations from the plan:
+- Limit changes needed a `LimitsService` and `PendingChangeRepository` in `rg`, and the self-exclusion endpoint
+  lives on `LimitsController`.
+- Metrics wrap the wallet in `MeteredWallet` (the `WalletPort` the service sees) rather than timing inside
+  `RoundService`, so every wallet call is timed in one place.

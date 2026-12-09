@@ -100,6 +100,10 @@ public class RoundRepository {
                 .update();
     }
 
+    public long countNeedingReconciliation() {
+        return jdbc.sql("SELECT count(*) FROM rounds WHERE needs_reconciliation").query(Long.class).single();
+    }
+
     public java.util.List<Round> findNeedingReconciliation(int limit) {
         return jdbc.sql("SELECT * FROM rounds WHERE needs_reconciliation ORDER BY updated_at LIMIT :limit")
                 .param("limit", limit)

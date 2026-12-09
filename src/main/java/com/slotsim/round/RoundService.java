@@ -4,6 +4,7 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.slotsim.engine.MathEngine;
 import com.slotsim.engine.SpinOutcome;
+import com.slotsim.observability.RoundMetrics;
 import com.slotsim.outbox.OutboxRepository;
 import com.slotsim.rg.RgDecision;
 import com.slotsim.rg.ResponsibleGamingService;
@@ -45,13 +46,14 @@ public class RoundService {
     private final RetryPolicy retry;
     private final ResponsibleGamingService responsibleGaming;
     private final OutboxRepository outbox;
+    private final RoundMetrics metrics;
     private final TransactionTemplate tx;
     private final ObjectMapper json;
     private final SecureRandom seeds = new SecureRandom();
 
     public RoundService(IdempotencyRepository idempotency, RoundRepository rounds, WalletPort wallet,
                         MathEngine engine, RoundProblems problems, RetryPolicy retry,
-                        ResponsibleGamingService responsibleGaming, OutboxRepository outbox,
+                        ResponsibleGamingService responsibleGaming, OutboxRepository outbox, RoundMetrics metrics,
                         TransactionTemplate tx, ObjectMapper json) {
         this.idempotency = idempotency;
         this.rounds = rounds;
@@ -61,6 +63,7 @@ public class RoundService {
         this.retry = retry;
         this.responsibleGaming = responsibleGaming;
         this.outbox = outbox;
+        this.metrics = metrics;
         this.tx = tx;
         this.json = json;
     }
@@ -113,6 +116,7 @@ public class RoundService {
         });
         if (!decision.allowed()) {
             log.info("bet refused by responsible gaming reason={}", decision.reason());
+            metrics.failure("responsible_gaming_" + decision.reason().name().toLowerCase());
             Map<String, Object> extra = new java.util.HashMap<>(decision.facts());
             extra.put("reasonCode", decision.reason().name());
             return problems.problem(HttpStatus.FORBIDDEN, "responsible-gaming-limit", "Bet refused",
@@ -130,6 +134,7 @@ public class RoundService {
             outcome = engine.spin(seed, request.bet());
         } catch (RuntimeException e) {
             log.error("engine failed after debit, rolling back", e);
+            metrics.failure("engine");
             return rollBack(roundId, request);
         }
         tx.executeWithoutResult(s -> rounds.storeOutcome(roundId, outcome.totalWin(), toJson(outcome)));
@@ -138,6 +143,8 @@ public class RoundService {
             tx.executeWithoutResult(s -> rounds.flagForReconciliation(roundId, ReconciliationReason.CREDIT_FAILED.name()));
             log.error("credit failed after {} attempts, round flagged for reconciliation win={}",
                     retry.maxAttempts(), outcome.totalWin());
+            metrics.failure("credit");
+            metrics.round("pending_reconciliation");
             Round pending = rounds.findById(roundId).orElseThrow();
             return problems.ok(HttpStatus.ACCEPTED, RoundResponse.from(pending, outcome));
         }
@@ -148,6 +155,7 @@ public class RoundService {
             outbox.addRoundSettled(roundId, request.playerId(), request.gameId(), request.bet(), outcome.totalWin());
         });
         log.info("round settled win={}", outcome.totalWin());
+        metrics.round("settled");
         Round settled = rounds.findById(roundId).orElseThrow();
         return problems.ok(HttpStatus.CREATED, RoundResponse.from(settled, outcome));
     }
@@ -160,6 +168,7 @@ public class RoundService {
             // A clean business rejection: no money moved, so the write-ahead STARTED row is removed.
             tx.executeWithoutResult(s -> rounds.deleteStarted(roundId));
             log.info("round rejected: insufficient funds");
+            metrics.failure("insufficient_funds");
             return problems.problem(HttpStatus.PAYMENT_REQUIRED, "insufficient-funds", "Insufficient funds",
                     "The player's balance is lower than the bet.",
                     Map.of("balance", e.balanceMinor(), "bet", e.requestedMinor()));
@@ -167,6 +176,8 @@ public class RoundService {
             // Unknown result: the operator may have taken the money. Cancel the debit by reference,
             // which also makes the operator refuse it if it arrives late.
             log.warn("debit result unknown, cancelling it: {}", e.getMessage());
+            metrics.failure("debit");
+            metrics.round("failed");
             boolean cancelled = retry.run("rollback after failed debit",
                     () -> wallet.rollback(request.playerId(), debitRef(roundId)),
                     err -> log.warn("rollback attempt failed: {}", err.getMessage()));
@@ -190,9 +201,11 @@ public class RoundService {
         if (rolledBack) {
             tx.executeWithoutResult(s -> rounds.transition(roundId, RoundState.DEBITED, RoundState.ROLLED_BACK));
             log.info("round rolled back");
+            metrics.round("rolled_back");
         } else {
             tx.executeWithoutResult(s -> rounds.flagForReconciliation(roundId, ReconciliationReason.ROLLBACK_FAILED.name()));
             log.error("rollback failed after {} attempts, round flagged for reconciliation", retry.maxAttempts());
+            metrics.failure("rollback");
         }
         return problems.problem(HttpStatus.INTERNAL_SERVER_ERROR, "round-rolled-back", "Round cancelled",
                 rolledBack ? "The game failed after the bet was taken. The bet has been returned."

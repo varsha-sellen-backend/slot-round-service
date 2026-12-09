@@ -29,6 +29,14 @@ management:
     web:
       exposure:
         include: health,info,metrics,prometheus
+  endpoint:
+    health:
+      show-details: always
+
+# Every log line carries the round it belongs to (empty outside a round).
+logging:
+  pattern:
+    level: "%5p [roundId=%X{roundId:-}]"
 
 slot:
   paytable: paytable.yml
@@ -44,6 +52,8 @@ slot:
   reconciliation:
     scheduler-enabled: true
     interval: 60s
+  health:
+    reconciliation-threshold: 50
   responsible-gaming:
     session-idle-timeout: 30m
     limit-increase-cooling-period: 24h
