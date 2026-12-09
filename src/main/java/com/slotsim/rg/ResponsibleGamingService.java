@@ -14,13 +14,16 @@ public class ResponsibleGamingService {
 
     private final LimitsRepository limits;
     private final SessionRepository sessions;
+    private final LimitsService limitsService;
     private final Clock clock;
     private final Duration idleTimeout;
 
-    public ResponsibleGamingService(LimitsRepository limits, SessionRepository sessions, Clock clock,
+    public ResponsibleGamingService(LimitsRepository limits, SessionRepository sessions, LimitsService limitsService,
+                                    Clock clock,
                                     @Value("${slot.responsible-gaming.session-idle-timeout:30m}") Duration idleTimeout) {
         this.limits = limits;
         this.sessions = sessions;
+        this.limitsService = limitsService;
         this.clock = clock;
         this.idleTimeout = idleTimeout;
     }
@@ -31,7 +34,9 @@ public class ResponsibleGamingService {
      */
     public RgDecision checkBet(String playerId, long betMinor) {
         Instant now = clock.instant();
-        PlayerLimits current = limits.lockForBet(playerId);
+        limits.lockForBet(playerId);
+        limitsService.applyDueChanges(playerId);
+        PlayerLimits current = limits.get(playerId);
 
         if (current.selfExcludedUntil() != null && current.selfExcludedUntil().isAfter(now)) {
             return RgDecision.refuse(RgReason.SELF_EXCLUDED, "The player is self-excluded.",

@@ -45,6 +45,12 @@ public class LimitsRepository {
                 .param("v", seconds).param("now", now()).param("p", playerId).update();
     }
 
+    public void setSelfExcludedUntil(String playerId, Instant until) {
+        ensureRow(playerId);
+        jdbc.sql("UPDATE player_limits SET self_excluded_until = :v, updated_at = :now WHERE player_id = :p")
+                .param("v", Timestamp.from(until)).param("now", now()).param("p", playerId).update();
+    }
+
     /**
      * Net loss today: bets minus wins of every round that has not been cancelled. A round without a stored
      * win yet counts its whole bet as lost, the cautious reading.

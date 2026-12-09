@@ -29,3 +29,4 @@ slot:
     interval: 60s
   responsible-gaming:
     session-idle-timeout: 30m
+    limit-increase-cooling-period: 24h
